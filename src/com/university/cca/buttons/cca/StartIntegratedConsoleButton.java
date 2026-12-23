@@ -34,9 +34,10 @@ public class StartIntegratedConsoleButton extends JButton implements ActionListe
 	private static final long serialVersionUID = 1L;
 	private static final Logger logger = LoggerFactory.getLogger(StartIntegratedConsoleButton.class);
 
-	private static final String BUTTON_NAME = "Start Console Scenario (ccaPL Interpreter Integrated)";
+	private static final String BUTTON_NAME = "Start Console Scenario (CCA Interpreter "
+			+ CcaInterpreter.VERSION + ", Rusev 2027)";
 	private static final String BUTTON_TOOL_TIP = "Execute the generated CCA scenario using the integrated ccaPL interpreter "
-			+ "(Java classes from version 2.0 by François Siewe, enhanced for CCA Editor)";
+			+ "(version " + CcaInterpreter.VERSION + ", Rusev Edition, based on ccaPL 2.0 by François Siewe)";
 
 	private AppMainFrame parentFrame;
 

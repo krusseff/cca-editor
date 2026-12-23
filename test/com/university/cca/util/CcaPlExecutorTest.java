@@ -5,7 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.university.cca.constants.Constants;
 import com.university.cca.util.CcaPlExecutor.ExecutionResult;
@@ -18,6 +24,13 @@ import com.university.cca.util.CcaPlExecutor.ExecutionResult;
  * @version 1.0
  */
 public class CcaPlExecutorTest {
+
+	@TempDir
+	private Path folder;
+
+	private String write(String code) throws IOException {
+		return Files.writeString(folder.resolve("model.cca"), code).toString();
+	}
 
 	// --- JAR availability tests ---
 
@@ -112,6 +125,37 @@ public class CcaPlExecutorTest {
 
 		assertNotNull(result, "Execution result should not be null");
 		assertFalse(result.isSuccess(), "Execution should fail for null file path");
+	}
+
+	@Test
+	public void testExecute_syntaxErrorIsFailure() throws IOException {
+		ExecutionResult result = CcaPlExecutor.execute(write("a[ send(x).0"));
+
+		assertFalse(result.isSuccess(), "Execution should fail for a program with a syntax error");
+		assertTrue(result.getErrorMessage().contains("syntax errors"), "Error should mention the syntax error");
+		assertTrue(result.getOutput().contains("at line 1, column 12"), "Output should contain the position");
+	}
+
+	@Test
+	public void testExecute_programWithoutStepsIsSuccess() throws IOException {
+		ExecutionResult result = CcaPlExecutor.execute(write("a[ 0 ]"));
+
+		assertTrue(result.isSuccess(), "A correct program without steps should be successful");
+	}
+
+	@Test
+	public void testExecute_endlessProgramIsStopped() throws IOException {
+		String file = write("a[ !::send(m).0 ] | b[ !::recv(x).0 ]");
+
+		long start = System.nanoTime();
+		ExecutionResult result = CcaPlExecutor.execute(file, Duration.ofSeconds(3));
+		Duration duration = Duration.ofNanos(System.nanoTime() - start);
+
+		assertFalse(result.isSuccess(), "An endless program should not be successful");
+		assertTrue(result.getErrorMessage().contains("timed out after 3 seconds"), "Error should mention the timeout");
+		assertTrue(result.getOutput().contains("Sibling to sibling:"), "The output before the timeout should be kept");
+		assertTrue(result.getOutput().length() < 1_001_000, "Only the beginning of a long output should be kept");
+		assertTrue(duration.toSeconds() < 15, "The execution should end soon after the timeout");
 	}
 
 	// --- ExecutionResult tests ---

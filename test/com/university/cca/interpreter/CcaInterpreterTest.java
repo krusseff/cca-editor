@@ -29,7 +29,7 @@ public class CcaInterpreterTest {
 
 		assertNotNull(output, "Execution output should not be null");
 		assertFalse(output.isEmpty(), "Execution should produce output");
-		assertTrue(output.contains("CCA Interpreter version 2.0"),
+		assertTrue(output.contains("CCA Interpreter version 2.1"),
 				"Output should contain interpreter banner");
 		assertTrue(output.contains("CCA program parsed successfully"),
 				"Output should indicate successful parsing");
@@ -39,10 +39,12 @@ public class CcaInterpreterTest {
 	public void testExecute_outputContainsEditorBanner() {
 		String output = CcaInterpreter.execute(Constants.AMBIENTS_CCA_FILE_PATH);
 
-		assertTrue(output.contains("Integrated into CCA Editor"),
-				"Output should contain CCA Editor integration banner");
+		assertTrue(output.contains("Rusev Edition"),
+				"Output should contain the name of the edition");
 		assertTrue(output.contains("Konstantin Rusev"),
 				"Output should contain author name");
+		assertTrue(output.contains("Based on ccaPL 2.0 by F. Siewe"),
+				"Output should name the original interpreter");
 	}
 
 	@Test
@@ -128,7 +130,7 @@ public class CcaInterpreterTest {
 		String output1 = CcaInterpreter.execute(Constants.AMBIENTS_CCA_FILE_PATH);
 		String output2 = CcaInterpreter.execute(Constants.AMBIENTS_CCA_FILE_PATH);
 
-		assertTrue(output2.contains("CCA Interpreter version 2.0"),
+		assertTrue(output2.contains("CCA Interpreter version 2.1"),
 				"Second run should contain the interpreter banner (state reset)");
 		assertTrue(output2.contains("CCA program parsed successfully"),
 				"Second run should parse successfully (state reset)");

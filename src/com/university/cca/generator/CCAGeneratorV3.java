@@ -1,7 +1,10 @@
 package com.university.cca.generator;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,6 +78,18 @@ public class CCAGeneratorV3 {
 		}
 	}
 
+	/**
+	 * One ccaPL process of an ambient. If the process waits for a question, the ambient that
+	 * asks it and the position of the question in the message list are kept as well.
+	 */
+	private record CapabilityItem(String code, String askingAmbient, int questionPosition) {
+
+		/** A process that does not start by waiting for a question. */
+		static CapabilityItem withoutQuestion(String code) {
+			return new CapabilityItem(code, null, 0);
+		}
+	}
+
 	// =========================================================================
 	// Main generation entry point
 	// =========================================================================
@@ -139,6 +154,9 @@ public class CCAGeneratorV3 {
 	/**
 	 * Finds all child ambients that must be nested inside their parent's block
 	 * because there is a parent-child message between them.
+	 *
+	 * A child that exchanges messages with a nested sibling is nested as well. Otherwise the
+	 * two ambients are not next to each other in the model, and n::send / n::recv never match.
 	 */
 	static Set<String> findNestedChildren(List<Message> activeMessages, List<Ambient> allAmbients) {
 		Set<String> nestedChildren = new HashSet<>();
@@ -155,8 +173,34 @@ public class CCAGeneratorV3 {
 			}
 		}
 
+		addSiblingsOfNestedChildren(nestedChildren, activeMessages, allAmbients);
+
 		logger.info("CCA Generator V3: Nested children detected: {}", nestedChildren);
 		return nestedChildren;
+	}
+
+	/**
+	 * Adds the ambients that exchange messages with a nested sibling, directly or through
+	 * other siblings. Repeated until no more ambients are added.
+	 */
+	private static void addSiblingsOfNestedChildren(Set<String> nestedChildren, List<Message> activeMessages,
+													List<Ambient> allAmbients) {
+		List<Message> siblingMessages = activeMessages.stream()
+			.filter(msg -> GeneratorUtil.detectCommunicationType(
+				msg.getSenderAmbient(), msg.getRecipientAmbient(), allAmbients) == CommunicationType.SIBLING)
+			.collect(Collectors.toList());
+
+		boolean isChanged = true;
+		while (isChanged) {
+			isChanged = false;
+			for (Message msg : siblingMessages) {
+				if (nestedChildren.contains(msg.getSenderAmbient())) {
+					isChanged |= nestedChildren.add(msg.getRecipientAmbient());
+				} else if (nestedChildren.contains(msg.getRecipientAmbient())) {
+					isChanged |= nestedChildren.add(msg.getSenderAmbient());
+				}
+			}
+		}
 	}
 
 	/**
@@ -281,13 +325,15 @@ public class CCAGeneratorV3 {
 	 * 2. Generate relay items for each chain
 	 * 3. Process remaining messages as normal initiator/responder
 	 *    (skipping messages already handled by a forwarding chain)
+	 * 4. Put the processes that wait for questions of the same ambient in the order
+	 *    in which the questions are asked
 	 */
 	static List<String> generateCapabilityLines(String ambientName, List<Message> allMessages,
 												 List<Ambient> allAmbients)
 			throws AmbientMessageNotFoundException {
 
 		List<Message> ambientMessages = GeneratorUtil.getMessagesByAmbient(ambientName, allMessages);
-		List<String> items = new ArrayList<>();
+		List<CapabilityItem> items = new ArrayList<>();
 
 		// Step 1: Find forwarding chains where this ambient is the relay (B)
 		List<ForwardingChain> chains = findForwardingChains(ambientName, allMessages);
@@ -299,17 +345,31 @@ public class CCAGeneratorV3 {
 			chainMessages.add(chain.forwardBackToOrigin);  // msg4: B is sender
 		}
 
+		// Conversations that are not safe in parallel are generated as one sequential process
+		Set<Message> sequencedMessages = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (List<Message> sequence : ConversationSequencer.findSequences(allMessages, allAmbients)) {
+			sequencedMessages.addAll(sequence);
+			String sequenceItem = generateSequenceItem(ambientName, sequence, allAmbients);
+			if (!sequenceItem.isEmpty()) {
+				items.add(CapabilityItem.withoutQuestion(sequenceItem));
+			}
+		}
+
 		// Step 3: Generate relay items for forwarding chains
 		for (ForwardingChain chain : chains) {
+			if (sequencedMessages.contains(chain.forwardToTarget)) {
+				continue;
+			}
 			String relayItem = generateRelayItem(ambientName, chain, allAmbients);
 			if (relayItem != null) {
-				items.add(relayItem);
+				items.add(new CapabilityItem(relayItem, chain.originalRequest.getSenderAmbient(),
+					findQuestionPosition(allMessages, chain.forwardBackToOrigin)));
 			}
 		}
 
 		// Step 4: Process remaining messages normally (skip chain messages)
 		for (Message message : ambientMessages) {
-			if (chainMessages.contains(message)) {
+			if (chainMessages.contains(message) || sequencedMessages.contains(message)) {
 				continue;
 			}
 
@@ -328,8 +388,8 @@ public class CCAGeneratorV3 {
 					ambientName, message, allMessages, senderToRecipientType, allAmbients
 				);
 				if (initiatorLines != null) {
-					items.add(initiatorLines[0]);
-					items.add(initiatorLines[1]);
+					items.add(CapabilityItem.withoutQuestion(initiatorLines[0]));
+					items.add(CapabilityItem.withoutQuestion(initiatorLines[1]));
 				}
 
 			} else if (GeneratorUtil.isResponder(ambientName, message)) {
@@ -337,12 +397,55 @@ public class CCAGeneratorV3 {
 					ambientName, message, senderToRecipientType
 				);
 				if (responderItem != null) {
-					items.add(responderItem);
+					items.add(new CapabilityItem(responderItem, message.getRecipientAmbient(),
+						findQuestionPosition(allMessages, message)));
 				}
 			}
 		}
 
-		return items;
+		// Step 5: Wait for the questions of each ambient in the order in which they are asked
+		sortByQuestionPosition(items);
+
+		return items.stream().map(CapabilityItem::code).collect(Collectors.toList());
+	}
+
+	/**
+	 * Returns the position of the question that the given message answers. An answer without a
+	 * question comes after all others.
+	 */
+	private static int findQuestionPosition(List<Message> allMessages, Message answer) {
+		Message question = findOriginalRequest(allMessages, answer.getRecipientAmbient(),
+			answer.getSenderAmbient(), answer.getRespondToMessage());
+
+		return question == null ? Integer.MAX_VALUE : allMessages.indexOf(question);
+	}
+
+	/**
+	 * Sorts the processes that wait for questions of the same ambient by the position of the
+	 * question. All other processes keep their place.
+	 *
+	 * In ccaPL the parameter of recv is a variable, so recv(q1) also accepts the message q2 of
+	 * the same sender. The interpreters take the first process that can receive, so with another
+	 * order the answer to q1 would be sent as the answer to q2.
+	 */
+	private static void sortByQuestionPosition(List<CapabilityItem> items) {
+		Map<String, List<Integer>> placesByAskingAmbient = new LinkedHashMap<>();
+		for (int i = 0; i < items.size(); i++) {
+			String askingAmbient = items.get(i).askingAmbient();
+			if (askingAmbient != null) {
+				placesByAskingAmbient.computeIfAbsent(askingAmbient, k -> new ArrayList<>()).add(i);
+			}
+		}
+
+		for (List<Integer> places : placesByAskingAmbient.values()) {
+			List<CapabilityItem> sortedItems = places.stream()
+				.map(items::get)
+				.sorted(Comparator.comparingInt(CapabilityItem::questionPosition))
+				.collect(Collectors.toList());
+			for (int i = 0; i < places.size(); i++) {
+				items.set(places.get(i), sortedItems.get(i));
+			}
+		}
 	}
 
 	// =========================================================================
@@ -365,6 +468,10 @@ public class CCAGeneratorV3 {
 	static List<ForwardingChain> findForwardingChains(String relayAmbient, List<Message> allMessages) {
 		List<ForwardingChain> chains = new ArrayList<>();
 
+		// Each answer to the original sender belongs to one chain only, even if several
+		// answers have the same text
+		Set<Message> usedForwardBacks = Collections.newSetFromMap(new IdentityHashMap<>());
+
 		for (Message msg : allMessages) {
 			if (!GeneratorUtil.isForwarder(relayAmbient, msg)) {
 				continue;
@@ -379,8 +486,11 @@ public class CCAGeneratorV3 {
 				Message responseFromTarget = GeneratorUtil.findMessageRecipient(allMessages, forwardMsg);
 
 				// Find msg4: B → A, where msg4.message = msg3.message and msg4.respondTo != null
+				List<Message> unusedMessages = allMessages.stream()
+					.filter(m -> !usedForwardBacks.contains(m))
+					.collect(Collectors.toList());
 				Message forwardBack = findForwardBack(
-					allMessages, relayAmbient, originalSender, responseFromTarget.getMessage()
+					unusedMessages, relayAmbient, originalSender, responseFromTarget.getMessage()
 				);
 
 				if (forwardBack == null) {
@@ -400,6 +510,7 @@ public class CCAGeneratorV3 {
 					continue;
 				}
 
+				usedForwardBacks.add(forwardBack);
 				chains.add(new ForwardingChain(originalRequest, forwardMsg, responseFromTarget, forwardBack));
 				logger.info("CCA Generator V3: Forwarding chain detected: {} → {} → {} → {} → {}",
 					originalSender, relayAmbient, forwardMsg.getRecipientAmbient(), relayAmbient, originalSender);
@@ -415,6 +526,7 @@ public class CCAGeneratorV3 {
 
 	/**
 	 * Finds the forward-back message: B → A, where the response message matches.
+	 * If several messages match, the one that answers the earliest question is returned.
 	 *
 	 * @param allMessages     all messages
 	 * @param relay           the relay ambient (B)
@@ -429,7 +541,7 @@ public class CCAGeneratorV3 {
 			.filter(m -> m.getRecipientAmbient().equals(originalSender))
 			.filter(m -> !m.getRespondToMessage().equalsIgnoreCase(CCAConstants.MSG_RESPOND_TO_NULL))
 			.filter(m -> m.getMessage().equals(responseMessage))
-			.findFirst()
+			.min(Comparator.comparingInt(m -> findQuestionPosition(allMessages, m)))
 			.orElse(null);
 	}
 
@@ -523,6 +635,35 @@ public class CCAGeneratorV3 {
 			+ step2 + "." + NEWLINE
 			+ step3 + "." + NEWLINE
 			+ step4 + ".0";
+	}
+
+	/**
+	 * Generates the part of one ambient in a sequence of messages: one sequential process that
+	 * sends and receives the messages of this ambient in the given order.
+	 *
+	 * @return the process, or an empty text if the ambient does not take part in the sequence
+	 */
+	private static String generateSequenceItem(String ambientName, List<Message> sequence,
+												List<Ambient> allAmbients) {
+		List<String> steps = new ArrayList<>();
+
+		for (Message message : GeneratorUtil.getMessagesByAmbient(ambientName, sequence)) {
+			String otherAmbient = resolveOtherAmbient(ambientName, message);
+			CommunicationType type = GeneratorUtil.detectCommunicationType(ambientName, otherAmbient, allAmbients);
+			String sanitizedOther = GeneratorUtil.replaceUnsupportedChars(otherAmbient);
+			Message convertedMsg = GeneratorUtil.replaceUnsupportedChars(message);
+
+			boolean isAnswer = GeneratorUtil.isResponder(message.getSenderAmbient(), message);
+			String params = isAnswer
+				? GeneratorUtil.toCSVFormat(convertedMsg.getRespondToMessage(), convertedMsg.getMessage())
+				: convertedMsg.getMessage();
+
+			steps.add(ambientName.equals(message.getSenderAmbient())
+				? CCACapabilityBuilder.buildSend(type, sanitizedOther, params)
+				: CCACapabilityBuilder.buildRecv(type, sanitizedOther, params));
+		}
+
+		return steps.isEmpty() ? "" : String.join("." + NEWLINE, steps) + ".0";
 	}
 
 	// =========================================================================

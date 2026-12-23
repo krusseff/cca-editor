@@ -31,7 +31,7 @@ public class StartConsoleScenarioButton extends JButton implements ActionListene
 	private static final long serialVersionUID = 1L;
 	private static final Logger logger = LoggerFactory.getLogger(StartConsoleScenarioButton.class);
 	
-	private static final String BUTTON_NAME 	= "Start Console Scenario (ccaPL.jar V2 - 2011)";
+	private static final String BUTTON_NAME 	= "Start Console Scenario (CCA Interpreter 2.0, F. Siewe 2011, ccaPL.jar)";
 	private static final String BUTTON_TOOL_TIP = "Execute the generated CCA scenario using the ccaPL interpreter (version 2.0, January 2011, by François Siewe)";
 	
 	private AppMainFrame parentFrame;

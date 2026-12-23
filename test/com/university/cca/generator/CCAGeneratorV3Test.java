@@ -108,6 +108,30 @@ public class CCAGeneratorV3Test {
 	}
 
 	@Test
+	public void testFindNestedChildren_siblingOfNestedChildIsNested() {
+		List<Ambient> ambients = Arrays.asList(
+			createAmbient("City", "", true),
+			createAmbient("University", "City", true),
+			createAmbient("Hospital", "City", true),
+			createAmbient("FMI", "University", true),
+			createAmbient("Library", "University", true),
+			createAmbient("Archive", "University", true),
+			createAmbient("Lab", "Hospital", true),
+			createAmbient("Ward", "Hospital", true)
+		);
+		List<Message> messages = Arrays.asList(
+			new Message("Archive", "Library", "null", "null", "old_books"),
+			new Message("FMI", "Library", "null", "null", "find_book"),
+			new Message("University", "FMI", "null", "null", "rooms_info"),
+			new Message("Lab", "Ward", "null", "null", "test_result")
+		);
+
+		// Lab and Ward do not talk to Hospital, so both stay at the top level
+		assertEquals(new HashSet<>(Arrays.asList("FMI", "Library", "Archive")),
+			CCAGeneratorV3.findNestedChildren(messages, ambients));
+	}
+
+	@Test
 	public void testFindNestedChildren_emptyMessages() {
 		List<Ambient> ambients = Arrays.asList(
 			createAmbient("Hospital", "City", true)

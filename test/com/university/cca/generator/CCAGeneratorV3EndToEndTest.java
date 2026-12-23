@@ -1006,6 +1006,204 @@ public class CCAGeneratorV3EndToEndTest {
 		assertFalse(GeneratorUtil.isForwarder("B", normalResp),
 				"Normal responder should not be forwarder");
 	}
+	// =========================================================================
+	// Scenario 16: Several questions to the same ambient, answers saved in another order
+	// =========================================================================
+
+	@Test
+	public void testScenario_answersInAnotherOrder_eachQuestionGetsItsOwnAnswer() throws Exception {
+		List<Ambient> ambients = Arrays.asList(
+			createAmbient("City", "", true),
+			createAmbient("PA", "City", true),
+			createAmbient("Museum", "City", true)
+		);
+		List<Message> messages = Arrays.asList(
+			new Message("PA", "Museum", "null", "null", "opening_hours"),
+			new Message("PA", "Museum", "null", "null", "ticket_price"),
+			new Message("PA", "Museum", "null", "null", "address"),
+			new Message("Museum", "PA", "null", "address", "main_street"),
+			new Message("Museum", "PA", "null", "opening_hours", "nine_to_five"),
+			new Message("Museum", "PA", "null", "ticket_price", "ten_euro")
+		);
+
+		assertExchangedInBothInterpreters(generateFullCcaPL(ambients, messages),
+			"PA ===(opening_hours)===> Museum",
+			"Museum ===(opening_hours,nine_to_five)===> PA",
+			"PA ===(ticket_price)===> Museum",
+			"Museum ===(ticket_price,ten_euro)===> PA",
+			"PA ===(address)===> Museum",
+			"Museum ===(address,main_street)===> PA"
+		);
+	}
+
+	@Test
+	public void testScenario_forwardedQuestionAskedSecond_eachQuestionGetsItsOwnAnswer() throws Exception {
+		List<Ambient> ambients = Arrays.asList(
+			createAmbient("City", "", true),
+			createAmbient("Tourist", "City", true),
+			createAmbient("InfoCenter", "City", true),
+			createAmbient("Museum", "City", true)
+		);
+		List<Message> messages = Arrays.asList(
+			new Message("Tourist", "InfoCenter", "null", "null", "weather"),
+			new Message("InfoCenter", "Tourist", "null", "weather", "sunny"),
+			new Message("Tourist", "InfoCenter", "null", "null", "visit_museum"),
+			new Message("InfoCenter", "Museum", "Tourist", "null", "check_availability"),
+			new Message("Museum", "InfoCenter", "null", "check_availability", "available"),
+			new Message("InfoCenter", "Tourist", "null", "visit_museum", "available")
+		);
+
+		assertExchangedInBothInterpreters(generateFullCcaPL(ambients, messages),
+			"Tourist ===(weather)===> InfoCenter",
+			"InfoCenter ===(weather,sunny)===> Tourist",
+			"Tourist ===(visit_museum)===> InfoCenter",
+			"InfoCenter ===(check_availability)===> Museum",
+			"Museum ===(check_availability,available)===> InfoCenter",
+			"InfoCenter ===(visit_museum,available)===> Tourist"
+		);
+	}
+
+	@Test
+	public void testScenario_twoForwardedQuestionsWithTheSameAnswer_bothAreAnswered() throws Exception {
+		List<Ambient> ambients = Arrays.asList(
+			createAmbient("City", "", true),
+			createAmbient("Tourist", "City", true),
+			createAmbient("InfoCenter", "City", true),
+			createAmbient("Museum", "City", true),
+			createAmbient("Hotel", "City", true)
+		);
+		List<Message> messages = Arrays.asList(
+			new Message("Tourist", "InfoCenter", "null", "null", "visit_museum"),
+			new Message("Tourist", "InfoCenter", "null", "null", "book_hotel"),
+			new Message("InfoCenter", "Museum", "Tourist", "null", "check_tickets"),
+			new Message("InfoCenter", "Hotel", "Tourist", "null", "check_rooms"),
+			new Message("Museum", "InfoCenter", "null", "check_tickets", "available"),
+			new Message("Hotel", "InfoCenter", "null", "check_rooms", "available"),
+			new Message("InfoCenter", "Tourist", "null", "book_hotel", "available"),
+			new Message("InfoCenter", "Tourist", "null", "visit_museum", "available")
+		);
+
+		String generated = generateFullCcaPL(ambients, messages);
+
+		assertEquals(1, countOccurrences(generated, "Tourist::recv(visit_museum)."));
+		assertEquals(1, countOccurrences(generated, "Tourist::recv(book_hotel)."));
+		assertExchangedInBothInterpreters(generated,
+			"Tourist ===(visit_museum)===> InfoCenter",
+			"InfoCenter ===(check_tickets)===> Museum",
+			"Museum ===(check_tickets,available)===> InfoCenter",
+			"InfoCenter ===(visit_museum,available)===> Tourist",
+			"Tourist ===(book_hotel)===> InfoCenter",
+			"InfoCenter ===(check_rooms)===> Hotel",
+			"Hotel ===(check_rooms,available)===> InfoCenter",
+			"InfoCenter ===(book_hotel,available)===> Tourist"
+		);
+	}
+
+	// =========================================================================
+	// Scenario 17: Children of the same parent, only one of them talks to the parent
+	// =========================================================================
+
+	@Test
+	public void testScenario_onlyOneChildTalksToParent_siblingMessagesAreExchanged() throws Exception {
+		List<Ambient> ambients = Arrays.asList(
+			createAmbient("City", "", true),
+			createAmbient("University", "City", true),
+			createAmbient("FMI", "University", true),
+			createAmbient("Library", "University", true),
+			createAmbient("Archive", "University", true)
+		);
+		List<Message> messages = Arrays.asList(
+			new Message("University", "FMI", "null", "null", "free_rooms"),
+			new Message("FMI", "University", "null", "free_rooms", "room_543"),
+			new Message("FMI", "Library", "null", "null", "find_book"),
+			new Message("Library", "FMI", "null", "find_book", "book_found"),
+			new Message("Archive", "Library", "null", "null", "old_books"),
+			new Message("Library", "Archive", "null", "old_books", "ten_books")
+		);
+
+		assertExchangedInBothInterpreters(generateFullCcaPL(ambients, messages),
+			"University ===(free_rooms)===> FMI",
+			"FMI ===(free_rooms,room_543)===> University",
+			"FMI ===(find_book)===> Library",
+			"Library ===(find_book,book_found)===> FMI",
+			"Archive ===(old_books)===> Library",
+			"Library ===(old_books,ten_books)===> Archive"
+		);
+	}
+	// =========================================================================
+	// Scenario 18: An ambient forwards a question to an ambient that it also asks itself
+	// =========================================================================
+
+	@Test
+	public void testScenario_forwardedAndOwnQuestionToSameAmbient_answersAreNotSwapped() throws Exception {
+		List<Ambient> ambients = Arrays.asList(
+			createAmbient("City", "", true),
+			createAmbient("Student", "City", true),
+			createAmbient("University", "City", true),
+			createAmbient("FMI", "University", true),
+			createAmbient("Archive", "FMI", true)
+		);
+		List<Message> messages = Arrays.asList(
+			new Message("Student", "University", "null", "null", "free_rooms"),
+			new Message("University", "FMI", "Student", "null", "rooms_of_fmi"),
+			new Message("University", "FMI", "null", "null", "exam_dates"),
+			new Message("FMI", "University", "null", "rooms_of_fmi", "room_543"),
+			new Message("FMI", "University", "null", "exam_dates", "in_june"),
+			new Message("University", "Student", "null", "free_rooms", "room_543")
+		);
+
+		String generated = generateFullCcaPL(ambients, messages);
+
+		assertTrue(generated.contains(String.join("\n\t",
+			"\tStudent::recv(free_rooms).",
+			"FMI#send(rooms_of_fmi).",
+			"FMI#recv(rooms_of_fmi,room_543).",
+			"Student::send(free_rooms,room_543).",
+			"FMI#send(exam_dates).",
+			"FMI#recv(exam_dates,in_june).0")), generated);
+		assertExchangedInBothInterpreters(generated,
+			"Student ===(free_rooms)===> University",
+			"University ===(rooms_of_fmi)===> FMI",
+			"FMI ===(rooms_of_fmi,room_543)===> University",
+			"University ===(free_rooms,room_543)===> Student",
+			"University ===(exam_dates)===> FMI",
+			"FMI ===(exam_dates,in_june)===> University"
+		);
+	}
+
+	@Test
+	public void testScenario_questionForwardedTwiceAndOwnQuestion_answersAreNotSwapped() throws Exception {
+		List<Ambient> ambients = Arrays.asList(
+			createAmbient("City", "", true),
+			createAmbient("Student", "City", true),
+			createAmbient("University", "City", true),
+			createAmbient("FMI", "University", true),
+			createAmbient("Archive", "FMI", true)
+		);
+		List<Message> messages = Arrays.asList(
+			new Message("FMI", "Archive", "null", "null", "old_exams"),
+			new Message("Student", "University", "null", "null", "my_diploma"),
+			new Message("University", "FMI", "Student", "null", "find_diploma"),
+			new Message("FMI", "Archive", "University", "null", "search_diploma"),
+			new Message("Archive", "FMI", "null", "search_diploma", "diploma_7"),
+			new Message("Archive", "FMI", "null", "old_exams", "ten_exams"),
+			new Message("FMI", "University", "null", "find_diploma", "diploma_7"),
+			new Message("University", "Student", "null", "my_diploma", "diploma_7")
+		);
+
+		assertExchangedInBothInterpreters(generateFullCcaPL(ambients, messages),
+			"FMI ===(old_exams)===> Archive",
+			"Archive ===(old_exams,ten_exams)===> FMI",
+			"Student ===(my_diploma)===> University",
+			"University ===(find_diploma)===> FMI",
+			"FMI ===(search_diploma)===> Archive",
+			"Archive ===(search_diploma,diploma_7)===> FMI",
+			"FMI ===(find_diploma,diploma_7)===> University",
+			"University ===(my_diploma,diploma_7)===> Student"
+		);
+	}
+
+
 
 	// =========================================================================
 	// Helper methods
@@ -1035,6 +1233,32 @@ public class CCAGeneratorV3EndToEndTest {
 		}
 
 		return String.join("\n|\n", blocks);
+	}
+
+	/**
+	 * Runs the model in the embedded interpreter and, if it is available, in ccaPL.jar.
+	 * Both must exchange exactly the expected messages, in any order.
+	 */
+	private void assertExchangedInBothInterpreters(String generated, String... expectedMessages) throws Exception {
+		writeCcaFile(generated);
+		List<String> expected = Arrays.stream(expectedMessages).sorted().toList();
+
+		String output = CcaInterpreter.execute(tempCcaFile.getAbsolutePath());
+		assertEquals(expected, exchangedMessages(output), "Embedded interpreter, model:\n" + generated);
+
+		if (CcaPlExecutor.isJarAvailable()) {
+			CcaPlExecutor.ExecutionResult result = CcaPlExecutor.execute(tempCcaFile.getAbsolutePath());
+			assertEquals(expected, exchangedMessages(result.getOutput()), "ccaPL.jar, model:\n" + generated);
+		}
+	}
+
+	/** Returns the sorted messages of all reduction steps, for example "A ===(question)===> B". */
+	private List<String> exchangedMessages(String output) {
+		return output.lines()
+			.filter(line -> line.contains("--->"))
+			.map(line -> line.replaceAll(".*: (.*)}.*", "$1"))
+			.sorted()
+			.toList();
 	}
 
 	private void writeCcaFile(String content) throws IOException {

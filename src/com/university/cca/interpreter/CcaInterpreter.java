@@ -1,32 +1,49 @@
 package com.university.cca.interpreter;
 
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.university.cca.interpreter.execution.ExecutionLimit;
+import com.university.cca.interpreter.execution.ExecutionLimitException;
+import com.university.cca.interpreter.execution.ReductionEngine;
+import com.university.cca.interpreter.model.Program;
+import com.university.cca.interpreter.output.CcaOutput;
+import com.university.cca.interpreter.output.TermPrinter;
+import com.university.cca.interpreter.parser.CcaProgramParser;
+import com.university.cca.interpreter.parser.ParseException;
+import com.university.cca.interpreter.parser.TokenMgrError;
+
 /**
  * Facade class for executing CCA programs using the integrated ccaPL interpreter.
- * Wraps the JavaCC-generated Cca_parser and its model classes, providing a clean API
- * for the CCA Editor GUI to parse and execute .cca files.
+ * Provides a clean API for the CCA Editor GUI to parse and execute .cca files.
  *
- * <p>Handles static state reset between executions (the original interpreter uses
- * static fields throughout), output capture via {@link CcaOutput}, and error
- * translation from {@code System.exit(1)} calls into {@link CcaException}.</p>
+ * <p>Each execution has its own {@link Program} and its own {@link CcaOutput}.
+ * Errors in a CCA program are reported with a {@link CcaException}.</p>
  *
  * <p>Based on ccaPL Interpreter version 2.0 by François Siewe (De Montfort University),
  * modified for verification of Tourist Guide System (2017).
- * Integrated into CCA Editor by Konstantin Rusev (2026).</p>
+ * Integrated into CCA Editor and developed further by Konstantin Rusev (2027) as version 2.1,
+ * the Rusev Edition.</p>
  *
  * @author Konstantin Rusev
  * @version 1.0
  */
 public final class CcaInterpreter {
 
+	/** Version 2.0 is the original interpreter by François Siewe, which is in lib/ccaPL.jar. */
+	public static final String VERSION = "2.1";
+
 	private static final Logger LOG = LoggerFactory.getLogger(CcaInterpreter.class);
 
-	private static boolean parserInitialized = false;
+	/** An endless program can write more than the GUI can display. */
+	private static final int MAX_OUTPUT_LENGTH_AFTER_LIMIT = 1_000_000;
+
+	/** The output of the last execution, which is also needed when the execution fails. */
+	private static CcaOutput lastOutput = new CcaOutput();
 
 	private CcaInterpreter() {
 		// Prevent instantiation — all methods are static
@@ -37,48 +54,48 @@ public final class CcaInterpreter {
 	 *
 	 * @param ccaFilePath absolute or relative path to the .cca file
 	 * @return the execution trace output as a string
-	 * @throws CcaException if the CCA program contains errors
+	 * @throws CcaException if the CCA program contains errors or does not end within 30 seconds
 	 * @throws IllegalArgumentException if the file path is null or empty
 	 */
 	public static String execute(String ccaFilePath) {
+		return execute(ccaFilePath, ExecutionLimit.createDefault());
+	}
+
+	private static String execute(String ccaFilePath, ExecutionLimit limit) {
 		if (ccaFilePath == null || ccaFilePath.trim().isEmpty()) {
 			throw new IllegalArgumentException("CCA file path cannot be null or empty.");
 		}
 
 		LOG.info("Executing CCA program from file: {}", ccaFilePath);
 
-		resetInterpreterState();
+		CcaOutput output = new CcaOutput();
+		lastOutput = output;
 
 		try {
-			initializeParser(ccaFilePath);
+			Program program = parse(ccaFilePath, output);
+			output.println("CCA Parser Version " + VERSION + ":  CCA program parsed successfully.");
 
-			Ambient root = Cca_parser.program();
-			CcaOutput.println("CCA Parser Version 2.0:  CCA program parsed successfully.");
-
-			if (Ambient.displayCode) {
-				root.display(0);
+			if (program.isCodeDisplayed()) {
+				new TermPrinter(program, output).printProgram();
 			} else {
-				CcaOutput.println("\n");
+				output.println("\n");
 			}
 
-			root.exec(root);
+			new ReductionEngine(program, output, limit).run();
 
-			String output = CcaOutput.getOutput();
 			LOG.info("CCA program execution completed successfully.");
 
-			return output;
+			return output.getOutput();
 
 		} catch (ParseException e) {
-			CcaOutput.println("CCA Parser Version 2.0:  Encountered errors during parse.");
-			CcaOutput.println(e.getMessage());
-			String output = CcaOutput.getOutput();
+			output.println("CCA Parser Version " + VERSION + ":  Encountered errors during parse.");
+			output.println(e.getMessage());
 			LOG.error("CCA parse error: {}", e.getMessage());
 			throw new CcaException("Parse error: " + e.getMessage(), e);
 
 		} catch (TokenMgrError e) {
-			CcaOutput.println("CCA Parser Version 2.0:  Lexical error.");
-			CcaOutput.println(e.getMessage());
-			String output = CcaOutput.getOutput();
+			output.println("CCA Parser Version " + VERSION + ":  Lexical error.");
+			output.println(e.getMessage());
 			LOG.error("CCA lexical error: {}", e.getMessage());
 			throw new CcaException("Lexical error: " + e.getMessage(), e);
 
@@ -101,58 +118,44 @@ public final class CcaInterpreter {
 	 * @return an {@link ExecutionResult} with success status and output
 	 */
 	public static ExecutionResult executeWithResult(String ccaFilePath) {
+		return executeWithResult(ccaFilePath, ExecutionLimit.createDefault());
+	}
+
+	static ExecutionResult executeWithResult(String ccaFilePath, ExecutionLimit limit) {
 		try {
-			String output = execute(ccaFilePath);
+			String output = execute(ccaFilePath, limit);
 			return new ExecutionResult(true, output, null);
+		} catch (ExecutionLimitException e) {
+			String partialOutput = lastOutput.getBeginning(MAX_OUTPUT_LENGTH_AFTER_LIMIT);
+			return new ExecutionResult(false, partialOutput, e.getMessage());
 		} catch (CcaException e) {
-			String partialOutput = CcaOutput.getOutput();
+			String partialOutput = lastOutput.getOutput();
 			return new ExecutionResult(false, partialOutput, e.getMessage());
 		} catch (Exception e) {
-			String partialOutput = CcaOutput.getOutput();
+			String partialOutput = lastOutput.getOutput();
 			return new ExecutionResult(false, partialOutput, "Unexpected error: " + e.getMessage());
 		}
 	}
 
 	/**
-	 * Resets all static state in the interpreter classes so the parser
-	 * can be reused for multiple executions within the same JVM session.
+	 * Writes the banner and parses the file.
 	 */
-	private static void resetInterpreterState() {
-		CcaOutput.clear();
-
-		Ambient.ROOT = null;
-		Ambient.definition = null;
-		Ambient.displayCong = false;
-		Ambient.displayCode = false;
-
-		CcaEnum.mem = 0;
-		CcaEnum.RULE = "";
-	}
-
-	/**
-	 * Initializes or re-initializes the static JavaCC parser with a new input file.
-	 */
-	private static void initializeParser(String ccaFilePath) throws FileNotFoundException {
-		FileInputStream fis = new FileInputStream(ccaFilePath);
-
-		CcaOutput.println(
-			"     ******************************************\n" +
-			"     **                                      **\n" +
-			"     **                                      **\n" +
-			"     **    CCA Interpreter version 2.0       **\n" +
-			"     **                                      **\n" +
-			"     **    Integrated into CCA Editor        **\n" +
-			"     **    by Konstantin Rusev (2026)         **\n" +
-			"     **                                      **\n" +
-			"     ******************************************\n"
-		);
-		CcaOutput.println("CCA Parser Version 2.0:  Reading from file " + ccaFilePath + " . . .");
-
-		if (parserInitialized) {
-			Cca_parser.ReInit(fis);
-		} else {
-			new Cca_parser(fis);
-			parserInitialized = true;
+	private static Program parse(String ccaFilePath, CcaOutput output) throws IOException, ParseException {
+		try (InputStream source = new FileInputStream(ccaFilePath)) {
+			output.println(
+				"     ******************************************\n" +
+				"     **                                      **\n" +
+				"     **                                      **\n" +
+				"     **    CCA Interpreter version " + VERSION + "       **\n" +
+				"     **    Rusev Edition                     **\n" +
+				"     **                                      **\n" +
+				"     **    Konstantin Rusev (2027)           **\n" +
+				"     **    Based on ccaPL 2.0 by F. Siewe    **\n" +
+				"     **                                      **\n" +
+				"     ******************************************\n"
+			);
+			output.println("CCA Parser Version " + VERSION + ":  Reading from file " + ccaFilePath + " . . .");
+			return CcaProgramParser.parse(source, output);
 		}
 	}
 
