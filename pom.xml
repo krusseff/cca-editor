@@ -8,15 +8,15 @@
   
   <properties>
   	<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-  	<logback.version>1.6.6</logback.version>
+  	<logback.version>1.6.10</logback.version>
   	<slf4j.version>2.0.20</slf4j.version>
 	<opencsv.version>5.12.0</opencsv.version>
   	<junit.version>6.1.3</junit.version>
-  	<jakarta-mail.version>2.0.2</jakarta-mail.version>
-  	<jackson.version>2.22.4</jackson.version>
+  	<jakarta-mail.version>2.0.5</jakarta-mail.version>
+  	<jackson.version>2.23.1</jackson.version>
   	<jfreechart.version>1.5.6</jfreechart.version>
   	<checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
-  	<checkstyle.version>14.3.0</checkstyle.version>
+  	<checkstyle.version>14.5.0</checkstyle.version>
   	<jacoco.version>0.8.16</jacoco.version>
   </properties>
   
@@ -48,7 +48,7 @@
 	</dependency>
 	
 	<dependency>
-	    <groupId>com.sun.mail</groupId>
+	    <groupId>org.eclipse.angus</groupId>
 	    <artifactId>jakarta.mail</artifactId>
 	    <version>${jakarta-mail.version}</version>
 	</dependency>
@@ -83,7 +83,7 @@
 	    <plugin>
 	      <groupId>org.apache.maven.plugins</groupId>
 	      <artifactId>maven-surefire-plugin</artifactId>
-	      <version>3.5.5</version>
+	      <version>3.7.0</version>
 	    </plugin>
 	    <plugin>
 	      <groupId>org.apache.maven.plugins</groupId>
