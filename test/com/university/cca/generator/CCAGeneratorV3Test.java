@@ -635,11 +635,12 @@ public class CCAGeneratorV3Test {
 
 		List<String> lines = CCAGeneratorV3.generateCapabilityLines("Hospital", messages, ambients);
 
-		assertEquals(4, lines.size(), "Two initiator messages should produce 4 capability lines");
-		assertTrue(lines.get(0).contains("send(need_aspirin)"));
-		assertTrue(lines.get(1).contains("recv(need_aspirin,aspirin_ready)"));
-		assertTrue(lines.get(2).contains("send(need_bandage)"));
-		assertTrue(lines.get(3).contains("recv(need_bandage,bandage_ready)"));
+		// Pharmacy could answer the wrong question if both were asked at the same time
+		assertEquals(Arrays.asList(String.join(".\n",
+			"Pharmacy::send(need_aspirin)",
+			"Pharmacy::recv(need_aspirin,aspirin_ready)",
+			"Pharmacy::send(need_bandage)",
+			"Pharmacy::recv(need_bandage,bandage_ready).0")), lines);
 	}
 
 	// =========================================================================

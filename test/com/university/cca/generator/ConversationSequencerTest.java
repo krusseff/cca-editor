@@ -28,9 +28,18 @@ class ConversationSequencerTest {
 	private final Message ownAnswer = new Message("C", "B", "null", "own", "r2");
 
 	@Test
-	void severalQuestionsWithoutForwardingStayParallel() {
+	void severalQuestionsWithoutForwardingAreSequenced() {
+		Message second = new Message("B", "C", "null", "null", "own2");
+		Message secondAnswer = new Message("C", "B", "null", "own2", "r3");
+
+		assertSequences(List.of(List.of(ownQuestion, ownAnswer, second, secondAnswer)),
+			List.of(ownQuestion, second, secondAnswer, ownAnswer));
+	}
+
+	@Test
+	void questionsInOppositeDirectionsStayParallel() {
 		assertSequences(List.of(), List.of(
-			ownQuestion, ownAnswer, new Message("B", "C", "null", "null", "own2"), new Message("C", "B", "null", "own2", "r3")));
+			ownQuestion, ownAnswer, new Message("C", "B", "null", "null", "back"), new Message("B", "C", "null", "back", "r3")));
 	}
 
 	@Test

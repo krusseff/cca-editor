@@ -21,16 +21,16 @@ import com.university.cca.generator.CCAGeneratorV3.ForwardingChain;
  *
  * A conversation is a question with its answer, including all messages exchanged when the
  * question is forwarded. Normally the conversations run in parallel. That is not safe if an
- * ambient forwards a question to another ambient and also has a second question for it: the
- * parameter of recv is a variable in ccaPL, so recv(q1) accepts q2 as well, and nobody knows
- * which question is sent first. The answers could then be swapped.
+ * ambient has several questions for the same other ambient: the parameter of recv is a variable
+ * in ccaPL, so recv(q1) accepts q2 as well, and CCA does not say which question is sent first.
+ * The answers could then be swapped.
  *
  * Such conversations are put in one sequence, together with all conversations in which the same
  * ambient asks the same other ambient. Every ambient performs its part of the sequence in the
  * same order, so each recv can only get the message it is meant for, and no ambient waits for a
  * message that comes later in the sequence.
  *
- * @version 1.0
+ * @version 1.1
  */
 final class ConversationSequencer {
 
@@ -91,7 +91,7 @@ final class ConversationSequencer {
 	}
 
 	/**
-	 * Finds the pairs with several questions of which at least one is a forwarded question.
+	 * Finds the pairs in which the same ambient has several questions for the same other ambient.
 	 */
 	private Set<Pair> findUnsafePairs() {
 		Map<Pair, List<Message>> questionsByPair = new LinkedHashMap<>();
@@ -103,8 +103,7 @@ final class ConversationSequencer {
 
 		Set<Pair> unsafePairs = new LinkedHashSet<>();
 		questionsByPair.forEach((pair, questions) -> {
-			if (questions.size() > 1
-					&& questions.stream().anyMatch(q -> GeneratorUtil.isForwarder(pair.asking(), q))) {
+			if (questions.size() > 1) {
 				unsafePairs.add(pair);
 			}
 		});
