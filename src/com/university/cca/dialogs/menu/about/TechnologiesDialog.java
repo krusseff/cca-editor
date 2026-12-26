@@ -57,12 +57,12 @@ public class TechnologiesDialog extends JDialog {
 			  "</li>" +
 				
 			  "<li>" +
-			    "Jakarta Mail 2.0.2: " + 
+			    "Jakarta Mail 2.0.5: " + 
 			    "<u>https://jakartaee.github.io/mail-api/</u>" +
 			  "</li>" +
 				
 			  "<li>" +
-				"Logback 1.6.6: " + 
+				"Logback 1.6.10: " + 
 				"<u>https://logback.qos.ch/</u>" +
 			  "</li>" +
 			  
@@ -77,7 +77,7 @@ public class TechnologiesDialog extends JDialog {
 			  "</li>" +
 				
 			  "<li>" +
-					"Jackson 2.22.4: " + 
+					"Jackson 2.23.1: " + 
 				"<u>https://github.com/FasterXML/jackson-databind</u>" +
 			  "</li>" +
 				
