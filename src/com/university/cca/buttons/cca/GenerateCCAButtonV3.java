@@ -2,6 +2,7 @@ package com.university.cca.buttons.cca;
 
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.util.List;
 
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
@@ -13,6 +14,7 @@ import com.university.cca.constants.CCAConstants;
 import com.university.cca.constants.Constants;
 import com.university.cca.frames.AppMainFrame;
 import com.university.cca.generator.CCAGeneratorV3;
+import com.university.cca.generator.ModelInputChecker;
 import com.university.cca.util.GenerateCCAUtil;
 import com.university.cca.util.MouseCursorUtil;
 
@@ -49,7 +51,26 @@ public class GenerateCCAButtonV3 extends JButton implements ActionListener {
 	@Override
 	public void actionPerformed(ActionEvent e) {
 		logger.info("Generate CCA Button (Version 3) is clicked and generating CCA file is triggered");
-		triggerCCAGenerationV3();
+		
+		if (isGenerationConfirmed()) {
+			triggerCCAGenerationV3();
+		}
+	}
+
+	/**
+	 * Shows the problems in the ambients and messages, if there are any, and asks whether to continue.
+	 */
+	private boolean isGenerationConfirmed() {
+		List<String> warnings = ModelInputChecker.checkSavedInput();
+		if (warnings.isEmpty()) {
+			return true;
+		}
+
+		warnings.forEach(warning -> logger.warn("CCA V3: {}", warning));
+		boolean isConfirmed = GenerateCCAUtil.confirmGenerationWithWarnings(getParentFrame(), warnings);
+		logger.info("CCA V3: Generation with {} warning(s) confirmed: {}", warnings.size(), isConfirmed);
+
+		return isConfirmed;
 	}
 
 	private void triggerCCAGenerationV3() {
